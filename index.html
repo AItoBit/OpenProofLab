@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenProofLab</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f5ee;color:#192f34;font:16px/1.5 system-ui;margin:auto;max-width:1160px;padding:4%}
+header,main{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}header{align-items:center;border-bottom:1px solid #bdccc6;padding-bottom:18px}strong{font-size:23px}section{flex:2 1 360px}aside{flex:1 1 290px}
+h1,h2{font:normal 34px Georgia}h3{margin:8px 0}article,form{padding:20px;background:white;border:1px solid #d6ddd9;border-radius:12px;margin:12px 0}input,textarea,button{padding:11px;border:1px solid #bdccc6;border-radius:6px;font:inherit;margin:4px 0;max-width:100%}form input,textarea,#query{width:100%}textarea,pre{font:14px/1.6 monospace;background:#eff5f4;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px}button{background:#126456;color:white;cursor:pointer;margin-right:5px}small,a{color:#126456}article{overflow-wrap:anywhere}
+</style>
+<header><strong>∴ OpenProofLab</strong><a href="/docs">API</a><div><input id="key" type="password" placeholder="Access token"><button id="connect">Connect</button></div></header>
+<main><section><h1>Theorem atlas</h1><input type="search" id="query" placeholder="Search by field, source or Lean expression"><div id="list"></div></section>
+<aside><h2>Lean workshop</h2><form id="editor">
+<label>Title<input name="title" value="Addition of naturals" required></label>
+<label>Field<input name="field" value="Arithmetic" required></label>
+<label>Source<input name="source" value="OpenProofLab · Exercise 1" required></label>
+<label>Statement<input name="statement" value="2 + 3 = 5" required></label>
+<label>Lean 4<textarea rows="6" name="lean" placeholder="Leave blank to generate a proof for a numerical sum or product."></textarea></label>
+<button>Submit proposal</button><p>Or import a JSON array</p><input type="file" id="batch" accept=".json">
+</form><output id="msg"></output></aside></main>
+<script>
+const $=id=>document.getElementById(id)
+async function api(url,data){
+ const headers={'Content-Type':'application/json'}
+ if($('key').value)headers.Authorization='Bearer '+$('key').value
+ const r=await fetch(url,{headers,method:data?'POST':'GET',body:JSON.stringify(data)})
+ if(!r.ok)throw Error(r.status+' · Check token, role and input')
+ return r.json()
+}
+function add(parent,tag,text){
+ const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
+}
+async function refresh(){
+ const list=$('list');list.replaceChildren()
+ const rows=await api('/atlas?q='+encodeURIComponent($('query').value))
+ list.replaceChildren()
+ if(!rows.length)add(list,'p','No matching entries. Connect to submit or review a proposal.')
+ for(const x of rows){
+ const card=add(list,'article','')
+ add(card,'small',x.field+' / '+x.state+' '+(x.release||''))
+ add(card,'h3',x.title);add(card,'div',x.statement);add(card,'pre',x.lean)
+ add(card,'small',x.source+' · '+x.author)
+ for(const [who,v] of Object.entries(x.reviews))add(card,'p',who+' · '+v.join(' · '))
+ for(const v of x.comments)add(card,'p',v.join(' · '))
+ if(!$('key').value)continue
+ for(const a of ({submitted:['approve','reject'],accepted:['publish'],published:['comment']}[x.state]||[])){
+ add(card,'button',a).onclick=async()=>{
+ const note=a==='publish'?'':prompt(a==='comment'?'Comment':'Source and classification review')
+ if(note===null)return
+ await api('/entry/'+x.id+'/'+a+'?note='+encodeURIComponent(note),{})
+ await refresh()
+ }
+ }
+ }
+}
+async function submit(entries){
+ const ids=await api('/batch',entries);$('msg').textContent='Submitted #'+ids.join(', ');await refresh()
+}
+$('editor').onsubmit=e=>{e.preventDefault();submit([Object.fromEntries(new FormData(e.target))])}
+$('batch').onchange=async e=>submit(JSON.parse(await e.target.files[0].text()))
+$('connect').onclick=refresh;$('query').oninput=refresh
+window.onunhandledrejection=e=>$('msg').textContent=e.reason.message
+refresh()
+</script></html>
